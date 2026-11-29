@@ -1,6 +1,5 @@
 // Nerfyu
-// Cloudflare Pages Function: mengacak judul, deskripsi, dan gambar pratinjau (OG)
-// setiap kali halaman HTML diminta (termasuk oleh crawler WhatsApp/Telegram/FB/X).
+// Ketika link dibagikan akan mengacak judul, deskripsi, dan gambar pratinjau (OG) (misalnya WhatsApp/Telegram/FB/X).
 
 interface Variant {
   title: string;
@@ -31,7 +30,7 @@ const VARIANTS: Variant[] = [
   },
   {
     title: '[Promosi] Jika ada yang rumit, ngapain pilih yang mudah? Pesan sekarang!',
-    description: 'Belilah Pulpen Hitam Depok khas Kalimantan. Tunggu sebentar... Depok? Kalimantan? Ah sudahlah... Ayo ketik "Aku nak pulpen hytam" dan cepat bayarkan. (Gambar hanya pemwanis) — Lemariku AI 1.3',
+    description: 'Belilah Pulpen Hitam Depok asli Kalimantan. Tunggu sebentar... Depok? Kalimantan? Ah sudahlah... Ayo ketik "Aku nak pulpen hytam" dan cepat bayarkan. (Gambar hanya pemwanis) — Lemariku AI 1.3',
     image: '/og/og-5.jpg',
   },
 ];
