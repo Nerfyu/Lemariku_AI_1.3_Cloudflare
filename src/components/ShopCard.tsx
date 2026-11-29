@@ -352,6 +352,10 @@ export default function ShopCard({ messageId, slug, sessionId }: Props) {
             <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Catatan misal no. kelas/kamar (opsional)" className={inputCls} />
           </div>
 
+          <p className="mt-2 text-[11px] leading-snug text-amber-300/90">
+          Tidak ada pengembalian dana, jika informasi tidak benar/palsu
+          </p>
+
           <div className="mt-3 rounded-lg bg-black/20 px-3 py-2 text-xs space-y-1">
             <Line l={`${qty} x ${rupiah(product.price)}`} r={rupiah(subtotal)} />
             <Line l="Pajak Lemari" r={`+${rupiah(10000)}`} />
