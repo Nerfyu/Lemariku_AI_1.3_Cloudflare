@@ -353,7 +353,7 @@ export default function ShopCard({ messageId, slug, sessionId }: Props) {
           </div>
 
           <p className="mt-2 text-[11px] leading-snug text-amber-300/90">
-          Tidak ada pengembalian dana, jika informasi tidak benar/palsu
+          Fitur ini masih bersifat eksperimental, pembayaran akan tertolak. Tunggu versi 1.3.1 atau info berikutnya.
           </p>
 
           <div className="mt-3 rounded-lg bg-black/20 px-3 py-2 text-xs space-y-1">
