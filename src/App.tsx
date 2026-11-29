@@ -24,6 +24,23 @@ interface DisplayMessage {
 
 type LemarikuMood = 'ramah' | 'cuek' | 'marah';
 
+// Mood yang tersimpan di riwayat hanya dipulihkan jika balasan terakhir masih baru.
+const MOOD_MEMORY_MINUTES = 30;
+
+// Penolakan Lemari saat marah (sengaja tanpa petunjuk cara berbaikan).
+const REFUSALS: Record<'call' | 'feature', string[]> = {
+  call: [
+    '📵 TUT. TUT. TUT. Lemari menolak panggilanmu!',
+    'Telepon? NGGAK ANGKAT! Lagi kesel! 😤',
+    'Panggilanmu kutolak. Jangan telepon-telepon dulu!',
+  ],
+  feature: [
+    'NGGAK MAU! Lagi nggak mood bantuin kamu! 😤',
+    'Fitur apaan? Pintu laci lagi dikunci. Titik.',
+    'Sana dulu! Lemari lagi nggak melayani! 🚪',
+  ],
+};
+
 // Warna bubble Lemari menurut mood.
 const BUBBLE_STYLE: Record<LemarikuMood, string> = {
   ramah: 'bg-[#13284F] text-slate-100 ring-1 ring-sky-400/40 shadow-[0_0_14px_rgba(56,189,248,0.12)]',
@@ -45,11 +62,11 @@ const LOADING_TEXTS: Record<LemarikuMood, string[]> = {
     'Bentar ya, lagi ngintip isi laci...',
     'Lagi lipat jawaban biar rapi...',
     'Lemari lagi nyari kata-kata yang pas...',
-    'Sebentar, lagi ngelap kata-katanya...',
+    'Sebentar, lagi ngelap kaca lemari...',
   ],
   cuek: [
-    'Hmm... bentar lho ya...',
-    'Iya iya, tunggu bentar...',
+    'Hmm... bentar...',
+    'Iya iya, bentar...',
     'Lagi males sih, tapi dijawab kok...',
     'Nanti ya, lagi rebahan di rak...',
     'Lemari lagi ngelamun...',
@@ -193,6 +210,11 @@ export default function App() {
 
       if (data && data.length > 0) {
         setMessages(data as unknown as DisplayMessage[]);
+        const lastAi = [...data].reverse().find((m) => m.role === 'assistant' && m.mood);
+        if (lastAi) {
+          const ageMin = (Date.now() - new Date(lastAi.created_at as string).getTime()) / 60000;
+          if (ageMin <= MOOD_MEMORY_MINUTES) setLemarikuMood(lastAi.mood as LemarikuMood);
+        }
         const sentCount = data.filter((m) => m.role === 'user').length;
         setUserMessageCount(sentCount);
       } else {
@@ -274,6 +296,9 @@ export default function App() {
             content: m.id !== userMsg.id && m.image ? `${m.content}\n\n[gambar terkirim]`.trim() : m.content,
           })),
           image: image ?? undefined,
+          prev_mood: messages.some((m) => m.role === 'assistant' && m.id !== 'welcome' && m.mood)
+            ? lemarikuMood
+            : undefined,
         }),
       });
 
@@ -382,6 +407,20 @@ export default function App() {
 
   const isAngry = lemarikuMood === 'marah';
 
+  // Saat marah, Lemari menolak membuka fitur (telepon, transkrip, minigame, dll.).
+  const guardFeature = (kind: 'call' | 'feature', proceed: () => void) => {
+    if (!isAngry) {
+      proceed();
+      return;
+    }
+    setSidebarOpen(false);
+    const pool = REFUSALS[kind];
+    setMessages((prev) => [
+      ...prev,
+      { id: crypto.randomUUID(), role: 'assistant', content: pool[Math.floor(Math.random() * pool.length)], mood: 'marah' },
+    ]);
+  };
+
   return (
     <div className="h-[100dvh] overflow-hidden bg-[#0B1426] text-slate-100 flex flex-col">
       {/* Ambient background glow */}
@@ -396,10 +435,10 @@ export default function App() {
       <Sidebar
         open={sidebarOpen}
         onToggle={() => setSidebarOpen(!sidebarOpen)}
-        onCall={() => { setShowAccessCode(true); setSidebarOpen(false); }}
-        onTranscript={() => { setShowTranscript(true); setSidebarOpen(false); }}
-        onMinigame={() => { setShowMinigame(true); setSidebarOpen(false); }}
-        onThesis={() => { setShowThesis(true); setSidebarOpen(false); }}
+        onCall={() => guardFeature('call', () => { setShowAccessCode(true); setSidebarOpen(false); })}
+        onTranscript={() => guardFeature('feature', () => { setShowTranscript(true); setSidebarOpen(false); })}
+        onMinigame={() => guardFeature('feature', () => { setShowMinigame(true); setSidebarOpen(false); })}
+        onThesis={() => guardFeature('feature', () => { setShowThesis(true); setSidebarOpen(false); })}
         onClearChat={clearChat}
         isPremium={isPremium}
       />
@@ -495,7 +534,7 @@ export default function App() {
                     {hasTranscript && (
                       <button
                         type="button"
-                        onClick={() => setShowTranscript(true)}
+                        onClick={() => guardFeature('feature', () => setShowTranscript(true))}
                         className="inline-flex items-center gap-2 rounded-xl bg-blue-600/20 hover:bg-blue-600/35 ring-1 ring-blue-500/40 text-blue-200 text-xs font-semibold px-3 py-2 transition-colors"
                       >
                         <FileAudio size={14} />
