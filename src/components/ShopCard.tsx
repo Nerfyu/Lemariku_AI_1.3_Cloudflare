@@ -348,8 +348,8 @@ export default function ShopCard({ messageId, slug, sessionId }: Props) {
 
           <div className="mt-3 space-y-2">
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Nama / Angkatan / Jurusan" className={inputCls} />
-            <input value={contact} onChange={(e) => setContact(e.target.value)} maxLength={60} placeholder="Nomor WA / kontak" className={inputCls} />
-            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Catatan (no. kelas/kamar) – opsional" className={inputCls} />
+            <input value={contact} onChange={(e) => setContact(e.target.value)} maxLength={60} placeholder="Nomor WA / kontak (Opsional)" className={inputCls} />
+            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Catatan misal no. kelas/kamar (opsional)" className={inputCls} />
           </div>
 
           <div className="mt-3 rounded-lg bg-black/20 px-3 py-2 text-xs space-y-1">
