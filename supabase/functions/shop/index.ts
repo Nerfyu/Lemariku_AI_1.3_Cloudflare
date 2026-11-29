@@ -1,8 +1,8 @@
 // Nerfyu
 // Edge function "shop": membuat pesanan + token Midtrans Snap, mengecek status, dan menerima notifikasi Midtrans.
-//   POST { action: "create", ... }   -> buat pesanan
-//   POST { action: "status", ... }   -> cek status pesanan
-//   POST ?action=webhook             -> notifikasi dari Midtrans (isi: order_id, signature_key, dst.)
+// POST { action: "create", ... } -> buat pesanan
+// POST { action: "status", ... } -> cek status pesanan
+// POST ?action=webhook -> notifikasi dari Midtrans (isi: order_id, signature_key, dst.)
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.57.4";
 
 const corsHeaders = {
@@ -94,6 +94,77 @@ function publicOrder(o: Record<string, unknown>, cfg: MidtransConfig | null) {
   };
 }
 
+
+// ---------- Notifikasi email ke developer (via Resend) ----------
+const esc = (v: unknown) =>
+  String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+const rp = (n: number) => "Rp" + Math.abs(n).toLocaleString("id-ID");
+
+// Kirim email "pesanan lunas" tepat SATU kali per pesanan. Gagal kirim tidak boleh merusak alur pembayaran.
+async function notifyOrderPaid(db: SupabaseClient, orderCode: string) {
+  try {
+    const { data: sec } = await db
+      .from("app_secrets")
+      .select("key, value")
+      .in("key", ["RESEND_API_KEY", "NOTIFY_EMAIL"]);
+    const m = Object.fromEntries((sec ?? []).map((r: { key: string; value: string }) => [r.key, r.value]));
+    if (!m.RESEND_API_KEY || !m.NOTIFY_EMAIL) return; // belum disetel: lewati
+
+    // Klaim atomik: hanya satu proses (webhook / polling) yang lolos untuk tiap pesanan.
+    const { data: o, error: claimErr } = await db
+      .from("orders")
+      .update({ notified_at: new Date().toISOString() })
+      .eq("order_code", orderCode)
+      .eq("status", "paid")
+      .is("notified_at", null)
+      .select("*")
+      .maybeSingle();
+    if (claimErr) console.error("[shop] klaim notifikasi gagal (kolom notified_at sudah dibuat?):", claimErr.message);
+    if (!o) return;
+
+    const { data: prod } = await db.from("products").select("seller_name").eq("id", o.product_id).maybeSingle();
+    const when = new Date(o.paid_at ?? Date.now()).toLocaleString("id-ID", {
+      timeZone: "Asia/Jakarta",
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    const row = (k: string, v: string) =>
+      `<tr><td style="padding:4px 12px 4px 0;color:#666">${k}</td><td style="padding:4px 0"><b>${v}</b></td></tr>`;
+    const html = `<div style="font-family:Arial,sans-serif;font-size:14px">
+<h2 style="margin:0 0 8px">🛒 Pesanan lunas di Lemariku AI</h2>
+<table style="border-collapse:collapse">
+${row("No. pesanan", esc(o.order_code))}
+${row("Barang", `${o.qty} x ${esc(o.product_name)}`)}
+${row("Total", rp(o.total))}
+${row("Penjual", esc(prod?.seller_name ?? o.seller_name))}
+${row("Pembeli", esc(o.buyer_name))}
+${row("Kontak", esc(o.buyer_contact))}
+${row("Catatan", esc(o.note || "-"))}
+${row("Bayar via", esc(o.payment_type || "-"))}
+${row("Waktu (WIB)", esc(when))}
+</table>
+<p style="color:#666">Hubungi pembeli untuk ketemuan/pengantaran.</p></div>`;
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${m.RESEND_API_KEY.trim()}` },
+      body: JSON.stringify({
+        from: "Lemariku AI <onboarding@resend.dev>",
+        to: [m.NOTIFY_EMAIL.trim()],
+        subject: `🛒 Pesanan lunas: ${o.qty} x ${o.product_name} (${rp(o.total)})`,
+        html,
+      }),
+    });
+    if (!res.ok) {
+      console.error("[shop] kirim email gagal:", res.status, await res.text());
+      // Batalkan klaim supaya dicoba lagi pada pengecekan berikutnya.
+      await db.from("orders").update({ notified_at: null }).eq("order_code", orderCode);
+    }
+  } catch (err) {
+    console.error("[shop] notifikasi email error:", err);
+  }
+}
+
 // Terapkan status dari Midtrans ke pesanan kita.
 async function applyMidtransStatus(
   db: SupabaseClient,
@@ -108,6 +179,7 @@ async function applyMidtransStatus(
       p_type: ms.payment_type ?? null,
       p_tx: ms.transaction_id ?? null,
     });
+    await notifyOrderPaid(db, orderCode);
   } else if (ts === "deny" || ts === "failure") {
     await db.rpc("release_order", { p_code: orderCode, p_status: "failed" });
   } else if (ts === "cancel") {
@@ -153,8 +225,9 @@ async function createOrder(db: SupabaseClient, req: Record<string, unknown>) {
     return json({ error: `Jumlah harus 1 sampai ${MAX_QTY}.` }, 400);
   }
   if (name.length < 2 || name.length > 60) return json({ error: "Nama harus 2–60 karakter." }, 400);
-  if (contact.length < 5 || contact.length > 60) {
-    return json({ error: "Kontak (nomor WA / IG / dsb.) harus 5–60 karakter." }, 400);
+  // Kontak boleh kosong; kalau diisi harus 5–60 karakter.
+  if (contact && (contact.length < 5 || contact.length > 60)) {
+    return json({ error: "Kontak (nomor WA / IG / dsb.) harus 5–60 karakter jika diisi." }, 400);
   }
   if (note.length > 200) return json({ error: "Catatan maksimal 200 karakter." }, 400);
 
@@ -175,7 +248,7 @@ async function createOrder(db: SupabaseClient, req: Record<string, unknown>) {
     p_slug: slug,
     p_qty: qty,
     p_name: name,
-    p_contact: contact,
+    p_contact: contact || "-",
     p_note: note,
     p_code: code,
   });
@@ -238,7 +311,7 @@ async function orderStatus(db: SupabaseClient, req: Record<string, unknown>) {
 
 async function webhook(db: SupabaseClient, body: Record<string, string>) {
   const cfg = await getConfig(db);
-  if (!cfg) return json({ error: "Mesin pembayaran belum diatur." }, 500);
+  if (!cfg) return json({ error: "Midtrans belum dikonfigurasi." }, 500);
 
   const { order_id, status_code, gross_amount, signature_key } = body;
   if (!order_id || !status_code || !gross_amount || !signature_key) return json({ error: "Payload tidak sah." }, 400);
@@ -263,7 +336,7 @@ async function webhook(db: SupabaseClient, body: Record<string, string>) {
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
-  if (req.method !== "POST") return json({ error: "Metode tidak didukung." }, 405);
+  if (req.method !== "POST") return json({ error: "Method tidak didukung." }, 405);
 
   try {
     const db = admin();
